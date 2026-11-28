@@ -75,7 +75,7 @@ class Api {
     final base = await proxyUrl();
     final r = await http
         .post(Uri.parse('$base/chat'),
-            headers: {'content-type': 'application/json'},
+            headers: {'content-type': 'application/json', 'x-app-token': const String.fromEnvironment('APP_TOKEN')},
             body: jsonEncode({'model': model, 'messages': msgs.skip(1).toList(), 'system': msgs.first['content']}))
         .timeout(const Duration(seconds: 90));
     if (r.statusCode != 200) {

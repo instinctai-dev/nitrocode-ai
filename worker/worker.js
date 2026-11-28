@@ -8,7 +8,7 @@ const MODELS = [
 ];
 const CORS = {
   'access-control-allow-origin': '*',
-  'access-control-allow-headers': 'content-type',
+  'access-control-allow-headers': 'content-type, x-app-token',
   'access-control-allow-methods': 'POST, OPTIONS',
 };
 const json = (o, status = 200) =>
@@ -19,6 +19,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
     if (url.pathname !== '/chat' || req.method !== 'POST') return json({ ok: true, name: 'nitrocode-proxy' });
+    if (!env.APP_TOKEN || req.headers.get('x-app-token') !== env.APP_TOKEN) return json({ error: 'unauthorized' }, 401);
     let body;
     try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
     const messages = [...(body.system ? [{ role: 'system', content: String(body.system).slice(0, 4000) }] : []), ...(body.messages || []).slice(-30)];
