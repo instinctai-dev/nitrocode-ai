@@ -12,11 +12,12 @@ val newBuildDir: Directory =
 rootProject.layout.buildDirectory.value(newBuildDir)
 
 subprojects {
-    plugins.withId("com.android.library") {
-        extensions.configure<com.android.build.gradle.LibraryExtension> {
-            compileSdk = 36
+    val fix: Project.() -> Unit = {
+        extensions.findByName("android")?.let { ext ->
+            (ext as com.android.build.gradle.BaseExtension).compileSdkVersion(36)
         }
     }
+    if (state.executed) fix() else afterEvaluate { fix() }
 }
 subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
