@@ -6,6 +6,12 @@ const MODELS = [
   'google/gemma-4-31b-it:free',
   'openrouter/free',
 ];
+const VISION = [
+  'google/gemma-4-26b-a4b-it:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'google/gemma-4-31b-it:free',
+  'openrouter/free',
+];
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'content-type, x-app-token',
@@ -26,7 +32,9 @@ export default {
     if (!messages.length) return json({ error: 'no messages' }, 400);
     const keys = [env.KEY1, env.KEY2, env.KEY3].filter(Boolean);
     const start = Math.floor(Math.random() * keys.length);
-    const wanted = body.model && body.model !== 'auto' ? [body.model, ...MODELS] : MODELS;
+    const hasImage = messages.some((m) => Array.isArray(m.content));
+    const pool = hasImage ? VISION : MODELS;
+    const wanted = !hasImage && body.model && body.model !== 'auto' ? [body.model, ...pool] : pool;
     for (const model of [...new Set(wanted)]) {
       for (let i = 0; i < keys.length; i++) {
         const key = keys[(start + i) % keys.length];

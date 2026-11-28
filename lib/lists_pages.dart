@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'api.dart';
 import 'chat_page.dart';
 import 'shared.dart';
+import 'files.dart';
 import 'theme.dart';
 
 class ArtifactsPage extends StatefulWidget {
@@ -32,7 +33,18 @@ class _ArtifactsPageState extends State<ArtifactsPage> {
   Widget build(BuildContext context) {
     final b = widget.session.blocks();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(20, 20, 20, 8), child: Text('الأعمال', style: serif(28))),
+      Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
+          child: Row(children: [
+            Expanded(child: Text('الأعمال', style: serif(28))),
+            if (b.isNotEmpty)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: kRed),
+                onPressed: () => Files.shareZip(b, name: widget.session.projectName ?? 'nitrocode_project', notes: widget.session.projectName == null ? null : widget.session.system),
+                icon: const Icon(Icons.folder_zip_outlined, size: 18),
+                label: const Text('تصدير ZIP'),
+              ),
+          ])),
       Expanded(
         child: b.isEmpty
             ? Center(

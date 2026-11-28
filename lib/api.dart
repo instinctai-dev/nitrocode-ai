@@ -7,8 +7,27 @@ import 'keys.dart';
 class Msg {
   final String role; // user | assistant
   final String text;
-  Msg(this.role, this.text);
-  Map<String, dynamic> toJson() => {'role': role, 'content': text};
+  final List<String> images; // data URLs, kept in memory only
+  Msg(this.role, this.text, [this.images = const []]);
+
+  /// OpenAI-style message; images become image_url parts.
+  Map<String, dynamic> toJson() => images.isEmpty
+      ? {'role': role, 'content': text}
+      : {
+          'role': role,
+          'content': [
+            {'type': 'text', 'text': text},
+            for (final i in images)
+              {'type': 'image_url', 'image_url': {'url': i}},
+          ]
+        };
+
+  /// Stored form: images are dropped to keep storage small.
+  Map<String, dynamic> toStore() => {
+        'role': role,
+        'content': images.isEmpty ? text : '$text\n[+ ${images.length} صورة]'
+      };
+
   static Msg fromJson(Map<String, dynamic> j) => Msg(j['role'], j['content']);
 }
 
@@ -48,7 +67,8 @@ class Api {
       {String model = 'auto', String system = kSystemPrompt}) async {
     final msgs = <Map<String, dynamic>>[
       {'role': 'system', 'content': system},
-      ...history.map((m) => m.toJson()),
+      for (var i = 0; i < history.length; i++)
+        (i == history.length - 1 ? history[i] : Msg(history[i].role, history[i].text)).toJson(),
     ];
     final order = [...kProviders];
     if (model.startsWith('provider:')) {
@@ -100,7 +120,7 @@ class Store {
 
   static Future<void> saveChat(List<Msg> m, [String key = 'chat']) async {
     final p = await SharedPreferences.getInstance();
-    await p.setString(key, jsonEncode(m.map((e) => e.toJson()).toList()));
+    await p.setString(key, jsonEncode(m.map((e) => e.toStore()).toList()));
   }
 
   static Future<List<Map<String, String>>> loadProjects() async {

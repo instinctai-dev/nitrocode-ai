@@ -1,9 +1,11 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
 import 'config.dart';
 import 'keys.dart';
 import 'keys_page.dart';
+import 'files.dart';
 import 'shared.dart';
 import 'theme.dart';
 
@@ -26,6 +28,7 @@ class _ChatBodyState extends State<ChatBody> {
   final ctrl = TextEditingController();
   final scroll = ScrollController();
   bool busy = false;
+  final List<Picked> pending = [];
   Session get s => widget.session;
 
   @override
@@ -46,10 +49,20 @@ class _ChatBodyState extends State<ChatBody> {
   }
 
   Future<void> send([String? preset]) async {
-    final t = (preset ?? ctrl.text).trim();
-    if (t.isEmpty || busy) return;
+    var t = (preset ?? ctrl.text).trim();
+    if ((t.isEmpty && pending.isEmpty) || busy) return;
     ctrl.clear();
-    s.messages.add(Msg('user', t));
+    final imgs = <String>[];
+    for (final p in pending) {
+      if (p.image != null) {
+        imgs.add(p.image!);
+      } else if (p.text != null) {
+        t = '$t\n\nملف: ${p.name}\n```\n${p.text}\n```';
+      }
+    }
+    if (t.trim().isEmpty) t = 'حلل الصورة دي';
+    pending.clear();
+    s.messages.add(Msg('user', t, imgs));
     setState(() => busy = true);
     _down();
     try {
@@ -76,6 +89,7 @@ class _ChatBodyState extends State<ChatBody> {
     return Column(children: [
       _top(),
       Expanded(child: s.messages.isEmpty ? _empty() : _list()),
+      _chips(),
       _composer(),
     ]);
   }
@@ -141,10 +155,50 @@ class _ChatBodyState extends State<ChatBody> {
           border: user ? null : Border.all(color: kCard),
         ),
         child: user
-            ? Text(m.text, style: const TextStyle(color: Colors.white, height: 1.5))
+            ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final im in m.images)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(base64Decode(im.split(',').last), height: 140, fit: BoxFit.cover),
+                    ),
+                  ),
+                Text(m.text, style: const TextStyle(color: Colors.white, height: 1.5)),
+              ])
             : RichReply(text: m.text),
       ),
     );
+  }
+
+  Widget _chips() => pending.isEmpty
+      ? const SizedBox.shrink()
+      : Container(
+          height: 44,
+          margin: const EdgeInsets.symmetric(horizontal: 12),
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (final p in List.of(pending))
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: InputChip(
+                  avatar: Icon(p.image != null ? Icons.image_outlined : Icons.description_outlined, size: 16),
+                  label: Text(p.name, style: const TextStyle(fontSize: 12)),
+                  onDeleted: () => setState(() => pending.remove(p)),
+                ),
+              ),
+          ]),
+        );
+
+  Future<void> _pick(Future<List<Picked>> f) async {
+    Navigator.pop(context);
+    try {
+      final r = await f;
+      if (r.isNotEmpty) setState(() => pending.addAll(r));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر اختيار الملف')));
+      }
+    }
   }
 
   Widget _composer() => Container(
@@ -237,9 +291,9 @@ class _ChatBodyState extends State<ChatBody> {
                 Text('أضف للجلسة', style: serif(18)),
                 const SizedBox(height: 14),
                 Row(children: [
-                  _tile(Icons.attach_file, 'ملفات'),
-                  _tile(Icons.image_outlined, 'صور'),
-                  _tile(Icons.photo_camera_outlined, 'كاميرا'),
+                  _tile(Icons.attach_file, 'ملفات', () => _pick(Files.pickFiles())),
+                  _tile(Icons.image_outlined, 'صور', () => _pick(Files.pickImages())),
+                  _tile(Icons.photo_camera_outlined, 'كاميرا', () => _pick(Files.pickImages(camera: true))),
                 ]),
                 const SizedBox(height: 8),
                 _row(Icons.layers_outlined, 'مشروع', s.projectName ?? 'بدون'),
@@ -263,13 +317,15 @@ class _ChatBodyState extends State<ChatBody> {
         ),
       );
 
-  Widget _tile(IconData i, String t) => Expanded(
-        child: Container(
+  Widget _tile(IconData i, String t, VoidCallback onTap) => Expanded(
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
           margin: const EdgeInsets.all(4),
           padding: const EdgeInsets.symmetric(vertical: 16),
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
           child: Column(children: [Icon(i), const SizedBox(height: 6), Text(t, style: const TextStyle(fontSize: 12))]),
-        ),
+        )),
       );
 
   Widget _row(IconData i, String t, String v) => Container(
@@ -324,6 +380,10 @@ class CodeCard extends StatelessWidget {
             child: Row(children: [
               Text(lang.isEmpty ? 'code' : lang, style: const TextStyle(color: Colors.white60, fontSize: 12)),
               const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.ios_share, size: 18, color: Colors.white70),
+                onPressed: () => Files.shareBlock(CodeBlock(lang, code), 0),
+              ),
               IconButton(
                 icon: const Icon(Icons.copy, size: 18, color: Colors.white70),
                 onPressed: () {
