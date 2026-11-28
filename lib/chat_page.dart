@@ -1,0 +1,367 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'api.dart';
+import 'config.dart';
+import 'shared.dart';
+import 'theme.dart';
+
+class ChatPage extends StatelessWidget {
+  final Session session;
+  const ChatPage({super.key, required this.session});
+  @override
+  Widget build(BuildContext context) => ChatBody(session: session, home: true);
+}
+
+class ChatBody extends StatefulWidget {
+  final Session session;
+  final bool home;
+  const ChatBody({super.key, required this.session, this.home = false});
+  @override
+  State<ChatBody> createState() => _ChatBodyState();
+}
+
+class _ChatBodyState extends State<ChatBody> {
+  final ctrl = TextEditingController();
+  final scroll = ScrollController();
+  bool busy = false;
+  Session get s => widget.session;
+
+  @override
+  void initState() {
+    super.initState();
+    s.addListener(_r);
+    if (!s.loaded) s.load();
+  }
+
+  @override
+  void dispose() {
+    s.removeListener(_r);
+    super.dispose();
+  }
+
+  void _r() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> send([String? preset]) async {
+    final t = (preset ?? ctrl.text).trim();
+    if (t.isEmpty || busy) return;
+    ctrl.clear();
+    s.messages.add(Msg('user', t));
+    setState(() => busy = true);
+    _down();
+    try {
+      final reply = await Api.chat(s.messages, model: s.model, system: s.system);
+      s.messages.add(Msg('assistant', reply));
+    } catch (e) {
+      s.messages.add(Msg('assistant', '⚠️ ${e.toString().replaceFirst('Exception: ', '')}'));
+    }
+    await Store.saveChat(s.messages, s.key);
+    if (mounted) setState(() => busy = false);
+    s.notify();
+    _down();
+  }
+
+  void _down() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (scroll.hasClients) {
+          scroll.animateTo(scroll.position.maxScrollExtent + 200,
+              duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+        }
+      });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(children: [
+      _top(),
+      Expanded(child: s.messages.isEmpty ? _empty() : _list()),
+      _composer(),
+    ]);
+  }
+
+  Widget _top() => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: Row(children: [
+          IconButton(icon: const Icon(Icons.menu), onPressed: _menu),
+          Expanded(
+              child: Center(
+                  child: Text(s.projectName ?? 'NitroCode AI', style: serif(17)))),
+          IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () {
+                s.clear();
+              }),
+        ]),
+      );
+
+  Widget _empty() => Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Burst(size: 72),
+          const SizedBox(height: 14),
+          Text('NitroCode AI', style: serif(30)),
+          const SizedBox(height: 4),
+          Text('اسألني أي حاجة عن البرمجة', style: const TextStyle(color: kMuted)),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(20)),
+            child: const Text('الخطة المجانية', style: TextStyle(fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      );
+
+  Widget _list() => ListView.builder(
+        controller: scroll,
+        padding: const EdgeInsets.all(16),
+        itemCount: s.messages.length + (busy ? 1 : 0),
+        itemBuilder: (c, i) {
+          if (i == s.messages.length) {
+            return const Padding(
+                padding: EdgeInsets.all(12),
+                child: Align(
+                    alignment: Alignment.centerRight,
+                    child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: kRed))));
+          }
+          return _bubble(s.messages[i]);
+        },
+      );
+
+  Widget _bubble(Msg m) {
+    final user = m.role == 'user';
+    return Align(
+      alignment: user ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.88),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: user ? kInk : Colors.white,
+          borderRadius: BorderRadius.circular(18),
+          border: user ? null : Border.all(color: kCard),
+        ),
+        child: user
+            ? Text(m.text, style: const TextStyle(color: Colors.white, height: 1.5))
+            : RichReply(text: m.text),
+      ),
+    );
+  }
+
+  Widget _composer() => Container(
+        margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 12)]),
+        child: Row(children: [
+          IconButton(icon: const Icon(Icons.add), onPressed: _addSheet),
+          Expanded(
+            child: TextField(
+              controller: ctrl,
+              minLines: 1,
+              maxLines: 5,
+              onSubmitted: (_) => send(),
+              decoration: const InputDecoration(
+                  hintText: 'اكتب رسالتك...', border: InputBorder.none),
+            ),
+          ),
+          InkWell(
+            onTap: _modelSheet,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(14)),
+              child: Text(s.model == 'auto' ? 'تلقائي' : s.model.split('/').last.split(':').first,
+                  style: const TextStyle(fontSize: 11)),
+            ),
+          ),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: () => send(),
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: const BoxDecoration(color: kRed, shape: BoxShape.circle),
+              child: busy
+                  ? const Padding(
+                      padding: EdgeInsets.all(11),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.arrow_upward, color: Colors.white),
+            ),
+          ),
+        ]),
+      );
+
+  void _modelSheet() => showModalBottomSheet(
+        context: context,
+        backgroundColor: kCream,
+        builder: (_) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const SizedBox(height: 12),
+              Text('اختار الموديل', style: serif(18)),
+              for (final m in kModels)
+                ListTile(
+                  title: Text(m == 'auto' ? 'تلقائي (الأفضل المتاح)' : m, style: const TextStyle(fontSize: 14)),
+                  trailing: s.model == m ? const Icon(Icons.check, color: kRed) : null,
+                  onTap: () {
+                    setState(() => s.model = m);
+                    Navigator.pop(context);
+                  },
+                ),
+            ]),
+          ),
+        ),
+      );
+
+  void _addSheet() => showModalBottomSheet(
+        context: context,
+        backgroundColor: kCream,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        builder: (_) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text('أضف للجلسة', style: serif(18)),
+                const SizedBox(height: 14),
+                Row(children: [
+                  _tile(Icons.attach_file, 'ملفات'),
+                  _tile(Icons.image_outlined, 'صور'),
+                  _tile(Icons.photo_camera_outlined, 'كاميرا'),
+                ]),
+                const SizedBox(height: 8),
+                _row(Icons.layers_outlined, 'مشروع', s.projectName ?? 'بدون'),
+                _row(Icons.pan_tool_outlined, 'الصلاحيات', 'يدوي'),
+                _row(Icons.extension_outlined, 'الموصلات', ''),
+                _row(Icons.description_outlined, 'المهارات', ''),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+                  child: Row(children: [
+                    const Icon(Icons.psychology_outlined),
+                    const SizedBox(width: 12),
+                    const Expanded(child: Text('الذاكرة', style: TextStyle(fontWeight: FontWeight.w600))),
+                    Switch(value: true, activeColor: kRed, onChanged: null),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
+
+  Widget _tile(IconData i, String t) => Expanded(
+        child: Container(
+          margin: const EdgeInsets.all(4),
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          child: Column(children: [Icon(i), const SizedBox(height: 6), Text(t, style: const TextStyle(fontSize: 12))]),
+        ),
+      );
+
+  Widget _row(IconData i, String t, String v) => Container(
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+        child: Row(children: [
+          Icon(i, size: 22),
+          const SizedBox(width: 12),
+          Expanded(child: Text(t, style: const TextStyle(fontWeight: FontWeight.w600))),
+          Text(v, style: const TextStyle(color: kMuted)),
+        ]),
+      );
+
+  void _menu() {
+    final ctl = TextEditingController();
+    Api.proxyUrl().then((u) {
+      ctl.text = u;
+      if (!mounted) return;
+      showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: kCream,
+        builder: (_) => Directionality(
+          textDirection: TextDirection.rtl,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('الإعدادات', style: serif(20)),
+              const SizedBox(height: 12),
+              const Text('رابط السيرفر', style: TextStyle(color: kMuted)),
+              TextField(controller: ctl, textDirection: TextDirection.ltr),
+              const SizedBox(height: 12),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: kRed),
+                onPressed: () async {
+                  await Api.setProxy(ctl.text);
+                  if (mounted) Navigator.pop(context);
+                },
+                child: const Text('حفظ'),
+              ),
+            ]),
+          ),
+        ),
+      );
+    });
+  }
+}
+
+/// Renders text with fenced code blocks as copyable dark cards.
+class RichReply extends StatelessWidget {
+  final String text;
+  const RichReply({super.key, required this.text});
+  @override
+  Widget build(BuildContext context) {
+    final parts = text.split('```');
+    final w = <Widget>[];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i];
+      if (i.isOdd) {
+        final nl = p.indexOf('\n');
+        final lang = nl > 0 ? p.substring(0, nl).trim() : '';
+        final code = nl >= 0 ? p.substring(nl + 1) : p;
+        w.add(CodeCard(lang: lang, code: code.trimRight()));
+      } else if (p.trim().isNotEmpty) {
+        w.add(SelectableText(p.trim(), style: const TextStyle(height: 1.6)));
+      }
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: w);
+  }
+}
+
+class CodeCard extends StatelessWidget {
+  final String lang, code;
+  const CodeCard({super.key, required this.lang, required this.code});
+  @override
+  Widget build(BuildContext context) => Container(
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(color: kInk, borderRadius: BorderRadius.circular(12)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 4, 0),
+            child: Row(children: [
+              Text(lang.isEmpty ? 'code' : lang, style: const TextStyle(color: Colors.white60, fontSize: 12)),
+              const Spacer(),
+              IconButton(
+                icon: const Icon(Icons.copy, size: 18, color: Colors.white70),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: code));
+                  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تم النسخ')));
+                },
+              ),
+            ]),
+          ),
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: SelectableText(code,
+                  style: const TextStyle(fontFamily: 'monospace', color: Color(0xFFEDEAE3), fontSize: 12.5, height: 1.5)),
+            ),
+          ),
+        ]),
+      );
+}
