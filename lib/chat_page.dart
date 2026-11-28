@@ -28,6 +28,7 @@ class _ChatBodyState extends State<ChatBody> {
   final ctrl = TextEditingController();
   final scroll = ScrollController();
   bool busy = false;
+  bool stopped = false;
   final List<Picked> pending = [];
   Session get s => widget.session;
 
@@ -65,12 +66,22 @@ class _ChatBodyState extends State<ChatBody> {
     s.messages.add(Msg('user', t, imgs));
     setState(() => busy = true);
     _down();
+    final reply = Msg('assistant', '');
+    s.messages.add(reply);
+    stopped = false;
     try {
-      final reply = await Api.chat(s.messages, model: s.model, system: s.system);
-      s.messages.add(Msg('assistant', reply));
+      await for (final t in Api.chatStream(s.messages.sublist(0, s.messages.length - 1), model: s.model, system: s.system)) {
+        if (stopped || !mounted) break;
+        reply.text = t;
+        setState(() {});
+        _down();
+      }
+      if (reply.text.trim().isEmpty && !stopped) reply.text = '⚠️ رد فاضي، جرب تاني';
     } catch (e) {
-      s.messages.add(Msg('assistant', '⚠️ ${e.toString().replaceFirst('Exception: ', '')}'));
+      final m = e.toString().replaceFirst('Exception: ', '');
+      reply.text = reply.text.isEmpty ? '⚠️ $m' : '${reply.text}\n\n⚠️ $m';
     }
+    if (reply.text.isEmpty) s.messages.remove(reply);
     await Store.saveChat(s.messages, s.key);
     if (mounted) setState(() => busy = false);
     s.notify();
@@ -128,9 +139,9 @@ class _ChatBodyState extends State<ChatBody> {
   Widget _list() => ListView.builder(
         controller: scroll,
         padding: const EdgeInsets.all(16),
-        itemCount: s.messages.length + (busy ? 1 : 0),
+        itemCount: s.messages.length + (busy && (s.messages.isEmpty || s.messages.last.role == 'user') ? 1 : 0),
         itemBuilder: (c, i) {
-          if (i == s.messages.length) {
+          if (i >= s.messages.length) {
             return const Padding(
                 padding: EdgeInsets.all(12),
                 child: Align(
@@ -231,16 +242,12 @@ class _ChatBodyState extends State<ChatBody> {
           ),
           const SizedBox(width: 6),
           GestureDetector(
-            onTap: () => send(),
+            onTap: () => busy ? setState(() => stopped = true) : send(),
             child: Container(
               width: 40,
               height: 40,
               decoration: const BoxDecoration(color: kRed, shape: BoxShape.circle),
-              child: busy
-                  ? const Padding(
-                      padding: EdgeInsets.all(11),
-                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                  : const Icon(Icons.arrow_upward, color: Colors.white),
+              child: Icon(busy ? Icons.stop : Icons.arrow_upward, color: Colors.white),
             ),
           ),
         ]),
@@ -360,7 +367,7 @@ class RichReply extends StatelessWidget {
         final code = nl >= 0 ? p.substring(nl + 1) : p;
         w.add(CodeCard(lang: lang, code: code.trimRight()));
       } else if (p.trim().isNotEmpty) {
-        w.add(SelectableText(p.trim(), style: const TextStyle(height: 1.6)));
+        w.add(_Md(text: p.trim()));
       }
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: w);
@@ -404,4 +411,60 @@ class CodeCard extends StatelessWidget {
           ),
         ]),
       );
+}
+
+/// Light markdown: headings, bullets, **bold** and `inline code`.
+class _Md extends StatelessWidget {
+  final String text;
+  const _Md({required this.text});
+
+  List<InlineSpan> _inline(String t, TextStyle base) {
+    final out = <InlineSpan>[];
+    final re = RegExp(r'\*\*(.+?)\*\*|`([^`\n]+)`');
+    var i = 0;
+    for (final m in re.allMatches(t)) {
+      if (m.start > i) out.add(TextSpan(text: t.substring(i, m.start)));
+      if (m.group(1) != null) {
+        out.add(TextSpan(text: m.group(1), style: const TextStyle(fontWeight: FontWeight.w700)));
+      } else {
+        out.add(TextSpan(
+            text: m.group(2),
+            style: TextStyle(fontFamily: 'monospace', fontSize: (base.fontSize ?? 14) - 1, backgroundColor: kCard)));
+      }
+      i = m.end;
+    }
+    if (i < t.length) out.add(TextSpan(text: t.substring(i)));
+    return out;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = <Widget>[];
+    for (final line in text.split('\n')) {
+      if (line.trim().isEmpty) {
+        rows.add(const SizedBox(height: 6));
+        continue;
+      }
+      final h = RegExp(r'^(#{1,4})\s+(.*)').firstMatch(line);
+      if (h != null) {
+        rows.add(Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 2),
+            child: SelectableText(h.group(2)!, style: serif(h.group(1)!.length <= 2 ? 19 : 16))));
+        continue;
+      }
+      final b = RegExp(r'^\s*(?:[-*]|\d+\.)\s+(.*)').firstMatch(line);
+      const base = TextStyle(height: 1.6, color: kInk);
+      if (b != null) {
+        rows.add(Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Padding(padding: EdgeInsets.only(top: 9, left: 8), child: Icon(Icons.circle, size: 5, color: kRed)),
+              Expanded(child: SelectableText.rich(TextSpan(style: base, children: _inline(b.group(1)!, base)))),
+            ])));
+      } else {
+        rows.add(SelectableText.rich(TextSpan(style: base, children: _inline(line, base))));
+      }
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows);
+  }
 }

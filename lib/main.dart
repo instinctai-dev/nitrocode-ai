@@ -4,6 +4,7 @@ import 'chat_page.dart';
 import 'lists_pages.dart';
 import 'shared.dart';
 import 'config.dart';
+import 'server_page.dart';
 
 void main() => runApp(const NitroApp());
 
@@ -43,6 +44,7 @@ class _ShellState extends State<Shell> {
       CodePage(session: codeSession),
       ProjectsPage(session: session, onOpen: () => setState(() => tab = 3)),
       ChatPage(session: session),
+      const ServerPage(),
     ];
     return Scaffold(
       body: SafeArea(child: IndexedStack(index: tab, children: pages)),
@@ -56,6 +58,7 @@ class _ShellState extends State<Shell> {
             _tab(1, Icons.code, 'كود'),
             _tab(2, Icons.folder_open, 'المشاريع'),
             _tab(3, Icons.chat_bubble_outline, 'محادثة'),
+            _tab(4, Icons.dns_outlined, 'سيرفر'),
           ]),
         ),
       ),
