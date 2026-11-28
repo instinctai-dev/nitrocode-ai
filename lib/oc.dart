@@ -152,7 +152,7 @@ class OcClient {
 
   Future<List<Map<String, dynamic>>> messages(String id) async {
     final j = await _get('/session/$id/message');
-    final l = (j is List ? j : []) as List;
+    final List l = j is List ? j : [];
     return l.whereType<Map>().map((e) => _norm(e)).toList();
   }
 
