@@ -21,7 +21,7 @@ export default {
     if (url.pathname !== '/chat' || req.method !== 'POST') return json({ ok: true, name: 'nitrocode-proxy' });
     let body;
     try { body = await req.json(); } catch { return json({ error: 'bad json' }, 400); }
-    const messages = (body.messages || []).slice(-30);
+    const messages = [...(body.system ? [{ role: 'system', content: String(body.system).slice(0, 4000) }] : []), ...(body.messages || []).slice(-30)];
     if (!messages.length) return json({ error: 'no messages' }, 400);
     const keys = [env.KEY1, env.KEY2, env.KEY3].filter(Boolean);
     const start = Math.floor(Math.random() * keys.length);

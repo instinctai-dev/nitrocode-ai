@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'api.dart';
 import 'config.dart';
+import 'keys.dart';
+import 'keys_page.dart';
 import 'shared.dart';
 import 'theme.dart';
 
@@ -169,7 +171,7 @@ class _ChatBodyState extends State<ChatBody> {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(14)),
-              child: Text(s.model == 'auto' ? 'تلقائي' : s.model.split('/').last.split(':').first,
+              child: Text(s.model == 'auto' ? 'تلقائي' : s.model.startsWith('provider:') ? s.model.substring(9) : s.model.split('/').last.split(':').first,
                   style: const TextStyle(fontSize: 11)),
             ),
           ),
@@ -199,6 +201,15 @@ class _ChatBodyState extends State<ChatBody> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               const SizedBox(height: 12),
               Text('اختار الموديل', style: serif(18)),
+              for (final p in kProviders.where((p) => p.id != 'custom'))
+                ListTile(
+                  title: Text('${p.name} (مفاتيحي)', style: const TextStyle(fontSize: 14)),
+                  trailing: s.model == 'provider:${p.id}' ? const Icon(Icons.check, color: kRed) : null,
+                  onTap: () {
+                    setState(() => s.model = 'provider:${p.id}');
+                    Navigator.pop(context);
+                  },
+                ),
               for (final m in kModels)
                 ListTile(
                   title: Text(m == 'auto' ? 'تلقائي (الأفضل المتاح)' : m, style: const TextStyle(fontSize: 14)),
@@ -273,39 +284,8 @@ class _ChatBodyState extends State<ChatBody> {
         ]),
       );
 
-  void _menu() {
-    final ctl = TextEditingController();
-    Api.proxyUrl().then((u) {
-      ctl.text = u;
-      if (!mounted) return;
-      showModalBottomSheet(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: kCream,
-        builder: (_) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('الإعدادات', style: serif(20)),
-              const SizedBox(height: 12),
-              const Text('رابط السيرفر', style: TextStyle(color: kMuted)),
-              TextField(controller: ctl, textDirection: TextDirection.ltr),
-              const SizedBox(height: 12),
-              FilledButton(
-                style: FilledButton.styleFrom(backgroundColor: kRed),
-                onPressed: () async {
-                  await Api.setProxy(ctl.text);
-                  if (mounted) Navigator.pop(context);
-                },
-                child: const Text('حفظ'),
-              ),
-            ]),
-          ),
-        ),
-      );
-    });
-  }
+  void _menu() => Navigator.push(
+      context, MaterialPageRoute(builder: (_) => const KeysPage()));
 }
 
 /// Renders text with fenced code blocks as copyable dark cards.
