@@ -287,12 +287,13 @@ class _ChatBodyState extends State<ChatBody> {
 
   void _addSheet() => showModalBottomSheet(
         context: context,
+        isScrollControlled: true,
         backgroundColor: kCream,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
         builder: (_) => Directionality(
           textDirection: TextDirection.rtl,
           child: SafeArea(
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.all(16),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text('أضف للجلسة', style: serif(18)),

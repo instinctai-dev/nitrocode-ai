@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'theme.dart';
 import 'chat_page.dart';
 import 'lists_pages.dart';
@@ -6,7 +7,21 @@ import 'shared.dart';
 import 'config.dart';
 import 'server_page.dart';
 
-void main() => runApp(const NitroApp());
+void main() {
+  // Show the error text instead of Flutter's grey box in release builds.
+  ErrorWidget.builder = (d) => Container(
+        color: const Color(0xFFFFF0F0),
+        padding: const EdgeInsets.all(8),
+        child: SingleChildScrollView(
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text('⚠️ ${d.exceptionAsString()}',
+                style: const TextStyle(color: Color(0xFFB00020), fontSize: 11)),
+          ),
+        ),
+      );
+  runApp(const NitroApp());
+}
 
 class NitroApp extends StatelessWidget {
   const NitroApp({super.key});
@@ -18,8 +33,9 @@ class NitroApp extends StatelessWidget {
         locale: const Locale('ar'),
         supportedLocales: const [Locale('ar')],
         localizationsDelegates: const [
-          DefaultMaterialLocalizations.delegate,
-          DefaultWidgetsLocalizations.delegate,
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
         ],
         builder: (c, w) => Directionality(textDirection: TextDirection.rtl, child: w!),
         home: const Shell(),
